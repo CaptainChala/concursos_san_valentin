@@ -1,96 +1,131 @@
-Nombre del Proyecto
+# Concursos San Valentín
 
-Breve descripción del proyecto:
-> Este proyecto es una aplicación web full-stack que permite [describir funcionalidad principal]. Se implementó como monorepo con Docker, de manera que backend y frontend se ejecutan simultáneamente con un solo comando.
+Aplicación web para un concurso de San Valentín: las personas se registran, confirman su correo y entran al sorteo; un administrador ve a los participantes y sortea un ganador, que recibe un correo.
 
-------------------------------------------------------------
+> Proyecto desarrollado como **prueba técnica**, con alcance acotado (ver [Limitaciones](#limitaciones)).
 
-Tecnologías utilizadas
+## Cómo funciona
 
-Backend:
-- Python 3.13
-- Django 4.x
-- Django Rest Framework
-- Celery + Redis (para tareas asíncronas)
-- sqlite
+```
+Participante                         Backend (Django REST)                    Celery + Redis
+    │  1. se registra (nombre, correo, teléfono)                                     │
+    ├─────────────────────────────────▶ guarda al participante ──── encola ────────▶ envía el correo
+    │                                                                               │  de verificación
+    │  2. abre el enlace del correo  ──▶ valida el token (JWT) y marca "verificado" │
+    │
+Administrador
+    │  3. inicia sesión ───────────────▶ /api/admin/login/
+    │  4. ve los participantes ────────▶ /api/admin/participantes/
+    └─ 5. sortea ─────────────────────▶ elige al azar entre los verificados y le envía un correo
+```
 
-Frontend:
-- Vue.js 3 
-- Axios (para consumir APIs)
-- node 20
+## Tecnologías
 
-Otros:
-- Docker y Docker Compose para levantar ambos entornos simultáneamente
+| Capa | Stack |
+|---|---|
+| Backend | Python 3.13, Django 4.2, Django REST Framework, django-cors-headers, PyJWT |
+| Tareas asíncronas | Celery 5 + Redis (envío de correos fuera de la petición) |
+| Base de datos | SQLite |
+| Frontend | Vue 3, Vue Router, Axios, Vite |
+| Despliegue local | Docker y Docker Compose (backend, worker de Celery, Redis y frontend) |
 
-------------------------------------------------------------
+## Estructura
 
-Instalación y ejecución
+```
+backend/
+  concurso/         configuración de Django y de Celery
+  participantes/    modelos, API, tareas de correo y creación del administrador
+Frontend/
+  src/views/        registro, verificación de correo, login del admin, lista y sorteo
+docker-compose.yml  levanta los cuatro servicios
+```
 
-1. Clonar el repositorio: git clone https://github.com/CaptainChala/concursos_san_valentin
+## Puesta en marcha con Docker
 
-2. Construir y ejecutar los contenedores Docker
+Requiere Docker con Compose.
 
-3. crear archivo .env en backend/.env
+1. Crea el archivo de variables a partir del ejemplo y complétalo (clave secreta, datos SMTP y credenciales del administrador):
 
-4. Luego con el siguiente formato ingresar datos que de los cuales se necesita ocupar el correo como host: 
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_USE_TLS=True
-EMAIL_HOST_USER=xxxxxx@gmail.com # necesitas agregar un correo, host para poder enviar correos automatizados.
-EMAIL_HOST_PASSWORD=xxxx xxxx xxxx xxxx # gmail app password
+   ```bash
+   cp backend/.env.example backend/.env
+   ```
 
-*Informarse en el siguiente link sobre como conseguir una gmail app password:
- https://support.google.com/mail/answer/185833?hl=es-419
- https://support.google.com/mail/thread/205453566/how-to-generate-an-app-password?hl=en
+   Para enviar correos con Gmail hace falta una [contraseña de aplicación](https://support.google.com/mail/answer/185833). `backend/.env` no se sube al repositorio.
 
-5. Ejecutar docker-compose up --build en carpeta raiz del proyecto, lo que generará un contenedor, que dentro del mismo orquestará otros 4 contenedores. 
+2. Construye y levanta todo:
 
-6. El backend estará disponible en:
-http://localhost:8000
+   ```bash
+   docker compose up --build
+   ```
 
-7. El frontend estará disponible en:
-http://localhost:3000
+3. Abre:
+   - Frontend: <http://localhost:3000>
+   - API: <http://localhost:8000/api/>
 
-> Con Docker, no es necesario instalar dependencias ni configurar bases de datos localmente; todo está incluido en los contenedores.
+Al iniciar, el backend aplica las migraciones y, si `ADMIN_USERNAME`, `ADMIN_EMAIL` y `ADMIN_PASSWORD` están definidas, crea el usuario administrador (una sola vez).
 
-------------------------------------------------------------
-En caso de no contar con Docker debe contar con un Sistema Linux/MacOS para que funcione de manera correcta tanto celery como redis.
-Por lo que para ejecutar el backend ubicarse en la carpeta raiz backend y luego utilizar: 
-1. sudo apt install redis-server para instalar redis y luego sudo service redis-server start para ejecutar y se pueda ocupar el servicio.
-2. celery -A tu_proyecto worker -l info en la carpeta raíz backend.
-3. python manage.py runserver, lo que correra el servidor en http://127.0.0.1:8000/
-Para ejecutar el frontend ubicarse en la carperta raiz frontend y luego ejecutar:
-4. npm run dev lo que correra las vistas en http://localhost:5173/
-5. Al tener ambos corriendo, debería funcionar el proyecto, sin embargo en lo que respecta a la automatización de correo podría no funcionar, por lo que se recomienda hacer uso de docker.
+## Sin Docker
 
-
-------------------------------------------------------------
-
-Si por alguna razón la base de datos no funciona como debería, ejecutar el siguiente comando en la carpeta raiz de backend:
+```bash
+# Backend (Python 3.13)
+cd backend
+python -m venv .venv && source .venv/bin/activate      # en Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                                   # y exporta sus variables en tu shell
 python manage.py migrate
+python manage.py runserver                             # http://127.0.0.1:8000
 
-------------------------------------------------------------
+# Worker de Celery (necesita Redis corriendo; ajusta CELERY_BROKER_URL si no se llama "redis")
+celery -A concurso worker --loglevel=info
 
-Decisiones técnicas
+# Frontend (Node 20+)
+cd Frontend
+npm install
+npm run dev                                            # http://localhost:5173
+```
 
-- Monorepo con Docker: Permite levantar backend y frontend con un solo comando, asegurando consistencia en versiones y dependencias.
-- Django Rest Framework: Facilita la creación de APIs REST robustas y extensibles.
-- Celery + Redis: Manejo de tareas asíncronas (ej. envío de correos o procesamiento de datos).
-- Frontend separado: Mantener frontend desacoplado del backend permite escalar o reemplazar la interfaz sin afectar la lógica del servidor.
+Si la API no está en `http://127.0.0.1:8000/api/`, copia `Frontend/.env.example` a `Frontend/.env` y cambia `VITE_API_URL`.
 
-------------------------------------------------------------
+## Variables de entorno (backend)
 
-Comandos útiles
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | Clave secreta de Django y firma de los enlaces de verificación | obligatoria si `DJANGO_DEBUG` no es `True` |
+| `DJANGO_DEBUG` | Modo desarrollo | `False` |
+| `DJANGO_ALLOWED_HOSTS` | Hosts permitidos (separados por coma) | `localhost,127.0.0.1` |
+| `FRONTEND_URL` | Base del enlace del correo y origen permitido por CORS | `http://localhost:3000` |
+| `CORS_ALLOWED_ORIGINS` | Orígenes permitidos (separados por coma) | `FRONTEND_URL` y `http://localhost:5173` |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS` | Servidor SMTP | `smtp.gmail.com`, `587`, `True` |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Credenciales SMTP | — |
+| `DEFAULT_FROM_EMAIL` | Remitente de los correos | `EMAIL_HOST_USER` |
+| `CELERY_BROKER_URL` | Broker de Celery | `redis://redis:6379/0` |
+| `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Administrador que se crea al migrar | — (si faltan, no se crea) |
 
-- Levantar contenedores en background:
-docker-compose up -d
+## API
 
-- Detener contenedores:
-docker-compose down
+| Método | Ruta | Descripción |
+|---|---|---|
+| `POST` | `/api/registro/` | Registra un participante (`nombre_completo`, `email`, `telefono`) y encola el correo de verificación |
+| `GET` | `/api/verificar/?token=` | Verifica el correo con el token del enlace |
+| `POST` | `/api/set-password/` | Recibe el token y una contraseña (ver Limitaciones) |
+| `POST` | `/api/admin/login/` | Valida las credenciales del administrador |
+| `GET` | `/api/admin/participantes/` | Lista los participantes |
+| `POST` | `/api/admin/sorteo/` | Elige un ganador entre los verificados y le escribe |
 
-- Ver logs:
-docker-compose logs -f
+## Tests
 
-------------------------------------------------------------
+```bash
+cd backend
+CELERY_TASK_ALWAYS_EAGER=True python manage.py test    # Celery en el mismo proceso, sin Redis
+```
 
-> Con esta configuración, cualquier desarrollador puede clonar el proyecto y ponerlo en funcionamiento sin necesidad de instalar dependencias locales adicionales.
+Hay pruebas del registro de un participante y del rechazo de un correo duplicado.
+
+## Limitaciones
+
+Es una prueba técnica y quedaron cosas fuera de alcance. Si esto fuera a producción, lo primero sería:
+
+- **Autenticación del panel de administración.** `/api/admin/login/` solo comprueba las credenciales: no emite sesión ni token, y los endpoints `/api/admin/participantes/` y `/api/admin/sorteo/` no exigen autenticación.
+- **Crear contraseña.** `/api/set-password/` valida el token, pero no guarda la contraseña (el modelo `Participante` no tiene ese campo).
+- Los enlaces de verificación no llevan fecha de expiración.
+- Base SQLite y Celery sin reintentos configurados.

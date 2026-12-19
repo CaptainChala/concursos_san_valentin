@@ -1,4 +1,3 @@
-
 FROM python:3.13-slim
 
 WORKDIR /app
@@ -11,8 +10,5 @@ COPY . .
 
 ENV PYTHONUNBUFFERED=1
 
-
-ENV EMAIL_USER=tu_email@hotmail.com
-ENV EMAIL_PASS=tu_password
-
-CMD ["gunicorn", "concurso.wsgi:application", "--bind", "0.0.0.0:8000"]
+# Las variables (clave secreta, correo, etc.) llegan desde backend/.env con docker compose.
+CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn concurso.wsgi:application --bind 0.0.0.0:8000"]
